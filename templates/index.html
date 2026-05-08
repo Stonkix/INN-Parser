@@ -1,0 +1,799 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ФНС · Парсер ИНН</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg:      #0e0e0e;
+  --bg2:     #161616;
+  --bg3:     #1e1e1e;
+  --border:  #2a2a2a;
+  --border2: #333;
+  --text:    #e8e8e8;
+  --muted:   #666;
+  --dim:     #444;
+  --green:   #3b8a3e;
+  --green2:  #4caf52;
+  --amber:   #a07020;
+  --amber2:  #d4982a;
+  --blue:    #2a5f9e;
+  --blue2:   #4a8fd8;
+  --red:     #8a2a2a;
+  --red2:    #d44a4a;
+  --mono:    'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace;
+}
+:root.theme-light {
+  --bg:      #f2f4f8;
+  --bg2:     #ffffff;
+  --bg3:     #eef2f7;
+  --border:  #d8dee8;
+  --border2: #c8d1de;
+  --text:    #1b2430;
+  --muted:   #5e6a7d;
+  --dim:     #8a95a8;
+  --green:   #2f7d44;
+  --green2:  #3aa15b;
+  --amber:   #956520;
+  --amber2:  #b8791e;
+  --blue:    #2f5f9c;
+  --blue2:   #3f7ed1;
+  --red:     #933737;
+  --red2:    #c53a3a;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.5;
+  min-height: 100vh;
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: 300px 1fr;
+  grid-template-rows: auto 1fr;
+  min-height: 100vh;
+}
+
+/* ── Header ── */
+.topbar {
+  grid-column: 1 / -1;
+  display: flex; align-items: center; gap: 16px;
+  padding: 0 20px;
+  height: 44px;
+  background: var(--bg2);
+  border-bottom: 1px solid var(--border);
+}
+.topbar-title { font-size: 12px; letter-spacing: 0.14em; color: var(--text); }
+.topbar-sep { color: var(--dim); }
+.topbar-sub { font-size: 11px; color: var(--muted); letter-spacing: 0.06em; }
+.topbar-theme { margin-left: auto; display:flex; align-items:center; gap:8px; font-size:11px; color:var(--muted); }
+.theme-btn {
+  border:1px solid var(--border2);
+  background:var(--bg3);
+  color:var(--text);
+  padding:4px 8px;
+  border-radius:3px;
+  font-family:var(--mono);
+  font-size:11px;
+  cursor:pointer;
+}
+.theme-btn:hover { border-color: var(--blue2); }
+
+/* ── Sidebar ── */
+.sidebar {
+  background: var(--bg2);
+  border-right: 1px solid var(--border);
+  padding: 16px;
+  display: flex; flex-direction: column; gap: 20px;
+  overflow-y: auto;
+}
+
+/* ── Main panel ── */
+.main {
+  padding: 20px;
+  overflow-y: auto;
+  display: flex; flex-direction: column; gap: 16px;
+}
+
+/* ── Section labels ── */
+.sec-label {
+  font-size: 9px; letter-spacing: 0.18em; color: var(--muted);
+  text-transform: uppercase; margin-bottom: 8px;
+}
+
+/* ── Blocks ── */
+.block {
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 14px 16px;
+}
+
+/* ── File zone ── */
+.file-zone {
+  display: flex; align-items: center; gap: 10px;
+  border: 1px dashed var(--border2);
+  border-radius: 4px;
+  padding: 10px 12px;
+  cursor: pointer;
+  transition: border-color 0.15s;
+  margin-bottom: 10px;
+}
+.file-zone:hover { border-color: var(--blue2); }
+.file-zone.drag { border-color: var(--blue2); background: #1a2030; }
+.file-zone input { display: none; }
+.file-icon { color: var(--dim); font-size: 16px; }
+.file-name { font-size: 12px; color: var(--text); }
+.file-meta { font-size: 10px; color: var(--muted); margin-top: 2px; }
+
+/* ── Buttons ── */
+.btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 7px 14px;
+  font-family: var(--mono); font-size: 11px; letter-spacing: 0.06em;
+  border: 1px solid var(--border2);
+  border-radius: 3px;
+  background: var(--bg3);
+  color: var(--text);
+  cursor: pointer; transition: background 0.12s, border-color 0.12s;
+  white-space: nowrap;
+}
+.btn:hover:not(:disabled) { background: #252525; border-color: #404040; }
+.btn:active:not(:disabled) { transform: scale(0.98); }
+.btn:disabled { opacity: 0.35; cursor: not-allowed; }
+.btn.run  { background: var(--green);  border-color: var(--green2);  color: #d4ffd6; }
+.btn.run:hover:not(:disabled)  { background: #2e6e31; }
+.btn.stop { background: var(--red);    border-color: var(--red2);    color: #ffd4d4; }
+.btn.stop:hover { background: #6e2222; }
+.btn.wide { width: 100%; justify-content: center; }
+
+/* ── Source mode ── */
+.mode-row { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+.mode-label { font-size: 11px; color: var(--muted); }
+.mode-select {
+  width: 100%;
+  padding: 7px 9px;
+  background: var(--bg3);
+  color: var(--text);
+  border: 1px solid var(--border2);
+  border-radius: 3px;
+  font-family: var(--mono);
+  font-size: 11px;
+}
+.mode-select:focus { outline: none; border-color: var(--blue2); }
+.path-row { display: flex; gap: 6px; align-items: center; }
+.path-row .mode-select { flex: 1; }
+
+/* ── Dumps selection ── */
+.dump-check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.dump-check input { accent-color: var(--blue2); }
+.dump-actions { display: flex; gap: 8px; margin-bottom: 8px; }
+.dump-link { color: var(--muted); font-size: 10px; cursor: pointer; text-decoration: underline; }
+.dump-fresh {
+  margin-top: 6px;
+  font-size: 10px;
+  color: var(--amber2);
+  background: color-mix(in srgb, var(--amber2) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--amber2) 35%, var(--border));
+  border-radius: 3px;
+  padding: 4px 6px;
+}
+.confirm-box {
+  margin-top: 8px;
+  border: 1px solid color-mix(in srgb, var(--amber2) 35%, var(--border));
+  background: color-mix(in srgb, var(--amber2) 10%, transparent);
+  border-radius: 4px;
+  padding: 8px;
+  font-size: 10px;
+  color: var(--text);
+}
+.confirm-actions { display: flex; gap: 6px; margin-top: 8px; }
+
+/* ── Dumps grid ── */
+.dump-item {
+  background: var(--bg3);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 8px 10px;
+  margin-bottom: 6px;
+}
+.dump-head { display: flex; justify-content: space-between; align-items: baseline; }
+.dump-name { font-size: 11px; color: var(--text); }
+.dump-date { font-size: 10px; color: var(--muted); }
+.dump-stat { display: flex; align-items: center; gap: 5px; margin-top: 4px; }
+.dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+.dot.ok      { background: var(--green2); }
+.dot.empty   { background: var(--dim); }
+.dot.loading { background: var(--amber2); animation: blink 0.7s infinite; }
+.dot.queued  { background: var(--dim); }
+.dot.error   { background: var(--red2); }
+.dot.parsing { background: var(--blue2); animation: blink 0.9s infinite; }
+.dot.resolving { background: var(--dim); animation: blink 0.5s infinite; }
+
+.dump-prog-bg {
+  height: 3px; background: var(--bg2);
+  border: 1px solid var(--border); border-radius: 2px; overflow: hidden;
+  margin-top: 6px;
+}
+.dump-prog-fill { height: 100%; background: var(--amber2); transition: width 0.5s ease; }
+.dump-prog-label { font-size: 10px; color: var(--amber2); margin-top: 3px; }
+.dump-rows { font-size: 10px; color: var(--muted); }
+
+/* ── Stats grid ── */
+.stats-grid {
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px;
+  margin-bottom: 14px;
+}
+.stat-card {
+  background: var(--bg3);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 10px 12px;
+}
+.stat-label { font-size: 9px; letter-spacing: 0.1em; color: var(--muted); text-transform: uppercase; margin-bottom: 6px; }
+.stat-val   { font-size: 24px; font-weight: 500; color: var(--text); }
+.stat-val.g { color: var(--green2); }
+.stat-val.a { color: var(--amber2); }
+.stat-val.b { color: var(--blue2);  }
+
+/* ── Progress ── */
+.prog-meta { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); margin-bottom: 5px; }
+.prog-bg {
+  height: 3px; background: var(--bg3);
+  border: 1px solid var(--border); border-radius: 2px; overflow: hidden;
+  margin-bottom: 10px;
+}
+.prog-fill { height: 100%; background: var(--green2); transition: width 0.4s ease; }
+
+/* ── Rate row ── */
+.rate-row { display: flex; gap: 20px; font-size: 11px; color: var(--muted); margin-bottom: 14px; }
+.rate-row b { color: var(--text); font-weight: 500; }
+
+/* ── Log box ── */
+.log-box {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 8px 10px;
+  height: 200px; overflow-y: auto;
+  font-size: 11px; color: var(--muted);
+}
+.log-line { margin: 1px 0; white-space: pre-wrap; word-break: break-all; }
+.log-line.ok    { color: var(--green2); }
+.log-line.error { color: var(--red2); }
+.log-line.warn  { color: var(--amber2); }
+.log-line .ts   { color: var(--dim); margin-right: 6px; }
+
+/* ── Status bar ── */
+.statusbar {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 0 0;
+  border-top: 1px solid var(--border);
+  font-size: 10px; color: var(--muted);
+}
+.statusbar .dot { flex-shrink: 0; }
+
+/* ── Download btn ── */
+.dl-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+
+@keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.25} }
+
+/* ── Scrollbar ── */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: var(--bg); }
+::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 3px; }
+</style>
+</head>
+<body>
+
+<div class="layout">
+
+  <!-- Topbar -->
+  <div class="topbar">
+    <span class="topbar-title">ФНС · ПАРСЕР ИНН</span>
+    <span class="topbar-sep">/</span>
+    <span class="topbar-sub">dump_only_parser · fns_loader</span>
+    <div class="topbar-theme">
+      <span>Тема</span>
+      <button id="themeBtn" class="theme-btn" type="button" onclick="toggleTheme()">Светлая</button>
+    </div>
+  </div>
+
+  <!-- Sidebar: file + control -->
+  <div class="sidebar">
+
+    <div>
+      <div class="sec-label">Входной файл</div>
+      <label class="file-zone" id="fileZone">
+        <input type="file" id="fileInput" accept=".xlsx,.xls,.csv">
+        <span class="file-icon">≡</span>
+        <div>
+          <div class="file-name" id="fileName">Выбрать Excel / CSV</div>
+          <div class="file-meta" id="fileMeta">xlsx · csv · колонка «ИНН»</div>
+        </div>
+      </label>
+
+      <div class="mode-row">
+        <span class="mode-label">Источник данных</span>
+        <select id="sourceMode" class="mode-select">
+          <option value="both">Дампы + сайт ФНС (ЕГРЮЛ)</option>
+          <option value="dumps">Только дампы ФНС</option>
+          <option value="site">Только сайт ФНС (ЕГРЮЛ)</option>
+        </select>
+      </div>
+      <div class="mode-row">
+        <span class="mode-label">Режим задержки ЕГРЮЛ</span>
+        <select id="delayMode" class="mode-select">
+          <option value="standard">Стандартный (2 сек)</option>
+          <option value="fast">Быстрый (1 сек)</option>
+        </select>
+      </div>
+      <div class="mode-row">
+        <span class="mode-label">Доп. папка выгрузки результата</span>
+        <div class="path-row">
+          <input id="extraOutputDir" class="mode-select" type="text" placeholder="Например: C:\\Exports\\FNS">
+          <button class="btn" type="button" onclick="pickOutputFolder()">Выбрать</button>
+        </div>
+      </div>
+
+      <div style="display:flex;gap:6px;">
+        <button class="btn run wide" id="startBtn" disabled onclick="startParsing()">▶ Запустить</button>
+        <button class="btn stop" id="stopBtn" style="display:none" onclick="stopParsing()">■</button>
+      </div>
+    </div>
+
+    <div>
+      <div class="sec-label">Дампы ФНС</div>
+      <div class="dump-actions">
+        <span class="dump-link" onclick="selectAllDumps()">Выбрать все</span>
+        <span class="dump-link" onclick="clearDumpSelection()">Снять выбор</span>
+      </div>
+      <div id="dumpsGrid"></div>
+      <button class="btn wide" onclick="refreshDumps()" id="dumpBtn">↻ Обновить выбранные дампы</button>
+      <div id="dumpConfirmBox" class="confirm-box" style="display:none">
+        <div id="dumpConfirmText"></div>
+        <div class="confirm-actions">
+          <button class="btn" type="button" onclick="confirmForceDumps()">Обновить всё равно</button>
+          <button class="btn" type="button" onclick="updateOnlyOutdated()">Только устаревшие</button>
+          <button class="btn" type="button" onclick="cancelDumpConfirm()">Отмена</button>
+        </div>
+      </div>
+    </div>
+
+    <div style="margin-top:auto">
+      <div class="sec-label">Справка</div>
+      <div style="font-size:10px;color:var(--muted);line-height:1.7">
+        1. Выберите xlsx/csv с колонкой <b style="color:var(--dim)">ИНН</b><br>
+        2. Выберите режим источника: dumps / site / both<br>
+        3. Обновите нужные дампы ФНС (если режим включает dumps)<br>
+        4. Нажмите «Запустить»<br>
+        Результат: <b style="color:var(--dim)">results_fns.xlsx</b>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Main: stats dashboard -->
+  <div class="main">
+
+    <div>
+      <div class="sec-label">Статистика парсинга · реальное время</div>
+      <div class="stats-grid">
+        <div class="stat-card">
+          <div class="stat-label">Всего ИНН</div>
+          <div class="stat-val" id="sTotal">—</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Обработано</div>
+          <div class="stat-val b" id="sDone">0</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Найдено</div>
+          <div class="stat-val g" id="sFound">0</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Не найдено</div>
+          <div class="stat-val a" id="sNotFound">0</div>
+        </div>
+      </div>
+
+      <div class="prog-meta">
+        <span id="progLabel">Ожидание запуска</span>
+        <span id="progPct">0%</span>
+      </div>
+      <div class="prog-bg"><div class="prog-fill" id="progFill" style="width:0%"></div></div>
+
+      <div class="rate-row">
+        <span>Скорость&ensp;<b id="rpm">—</b>/мин</span>
+        <span>в час&ensp;<b id="rph">—</b></span>
+        <span>ETA&ensp;<b id="eta">—</b></span>
+      </div>
+
+      <div class="sec-label">Лог</div>
+      <div class="log-box" id="logBox"></div>
+
+      <div class="dl-row">
+        <div class="statusbar" style="flex:1;padding:0;border:none">
+          <span class="dot" id="statusDot" style="background:var(--dim)"></span>
+          <span id="statusText">Готов</span>
+        </div>
+        <button class="btn" id="dlBtn" style="display:none" onclick="downloadResult()">↓ Скачать результат</button>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let pollTimer = null;
+let dumpPollTimer = null;
+let lastLogCount = 0;
+let lastDumpLogCount = 0;
+let isRunning = false;
+let selectedDumpKeys = new Set();
+let lastDatasets = {};
+let pendingDumpConfirm = null; // { keys: string[], upToDate: [{key,label,date}] }
+
+// ── Theme ──────────────────────────────────────────────────────────────
+function applyTheme(theme) {
+  const root = document.documentElement;
+  if (theme === 'light') root.classList.add('theme-light');
+  else root.classList.remove('theme-light');
+  localStorage.setItem('ui_theme', theme);
+  $('themeBtn').textContent = theme === 'light' ? 'Тёмная' : 'Светлая';
+}
+function toggleTheme() {
+  const curr = localStorage.getItem('ui_theme') || 'dark';
+  applyTheme(curr === 'dark' ? 'light' : 'dark');
+}
+
+// ── File pick & drag ──────────────────────────────────────────────────
+$('fileInput').addEventListener('change', e => {
+  if (e.target.files[0]) setFile(e.target.files[0]);
+});
+const zone = $('fileZone');
+zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('drag'); });
+zone.addEventListener('dragleave', () => zone.classList.remove('drag'));
+zone.addEventListener('drop', e => {
+  e.preventDefault(); zone.classList.remove('drag');
+  if (e.dataTransfer.files[0]) setFile(e.dataTransfer.files[0]);
+});
+function setFile(f) {
+  $('fileName').textContent = f.name;
+  $('fileMeta').textContent = (f.size / 1024).toFixed(0) + ' KB · ' + new Date(f.lastModified).toLocaleDateString('ru-RU');
+  $('startBtn').disabled = false;
+  window._selectedFile = f;
+  addLog({ t: new Date().toLocaleTimeString('ru-RU', {hour12:false}), msg: 'Файл выбран: ' + f.name, level: 'ok' });
+}
+
+// ── Log ───────────────────────────────────────────────────────────────
+function addLog(entry) {
+  const box = $('logBox');
+  const line = document.createElement('div');
+  line.className = 'log-line ' + (entry.level || 'info');
+  line.innerHTML = `<span class="ts">[${entry.t}]</span>${escHtml(entry.msg)}`;
+  box.appendChild(line);
+  box.scrollTop = box.scrollHeight;
+}
+function escHtml(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+function clearLog() { $('logBox').innerHTML = ''; lastLogCount = 0; }
+
+// ── Status dot ────────────────────────────────────────────────────────
+function setStatus(txt, color) {
+  $('statusDot').style.background = color;
+  $('statusText').textContent = txt;
+}
+
+async function pickOutputFolder() {
+  try {
+    const res = await fetch('/api/fs/pick-folder', { method: 'POST' });
+    const data = await res.json();
+    if (data.error) {
+      addLog({ t: now(), msg: 'Выбор папки: ' + data.error, level: 'warn' });
+      return;
+    }
+    if (data.path) {
+      $('extraOutputDir').value = data.path;
+      addLog({ t: now(), msg: 'Папка выбрана: ' + data.path, level: 'ok' });
+    }
+  } catch (e) {
+    addLog({ t: now(), msg: 'Выбор папки недоступен', level: 'warn' });
+  }
+}
+
+// ── Parse control ─────────────────────────────────────────────────────
+async function startParsing() {
+  if (!window._selectedFile) return;
+  clearLog();
+  lastLogCount = 0;
+  $('dlBtn').style.display = 'none';
+
+  const fd = new FormData();
+  fd.append('file', window._selectedFile);
+  const sourceMode = $('sourceMode').value;
+  fd.append('source_mode', sourceMode);
+  fd.append('use_egrul', sourceMode === 'dumps' ? '0' : '1');
+  fd.append('delay_mode', $('delayMode').value);
+  fd.append('extra_output_dir', ($('extraOutputDir').value || '').trim());
+
+  const res = await fetch('/api/parse/start', { method: 'POST', body: fd });
+  const data = await res.json();
+  if (data.error) { addLog({ t: now(), msg: 'Ошибка: ' + data.error, level: 'error' }); return; }
+
+  isRunning = true;
+  $('startBtn').style.display = 'none';
+  $('stopBtn').style.display = '';
+  setStatus('Парсинг...', 'var(--green2)');
+  pollTimer = setInterval(pollParse, 800);
+}
+
+async function stopParsing() {
+  await fetch('/api/parse/stop', { method: 'POST' });
+  setStatus('Останавливается...', 'var(--amber2)');
+}
+
+async function pollParse() {
+  try {
+    const res = await fetch('/api/parse/status');
+    const d = await res.json();
+    renderParseStats(d);
+
+    const newLogs = d.log.slice(lastLogCount);
+    newLogs.forEach(addLog);
+    lastLogCount = d.log.length;
+
+    if (!d.running && d.finished) {
+      clearInterval(pollTimer);
+      isRunning = false;
+      $('startBtn').style.display = '';
+      $('stopBtn').style.display = 'none';
+      if (d.error) {
+        setStatus('Ошибка: ' + d.error, 'var(--red2)');
+      } else {
+        setStatus('Завершено · ' + d.found + ' найдено из ' + d.total, 'var(--green2)');
+        $('dlBtn').style.display = '';
+      }
+    }
+  } catch(e) {}
+}
+
+function renderParseStats(d) {
+  $('sTotal').textContent   = d.total || '—';
+  $('sDone').textContent    = d.done;
+  $('sFound').textContent   = d.found;
+  $('sNotFound').textContent = d.not_found;
+
+  const pct = d.total ? (d.done / d.total * 100) : 0;
+  $('progFill').style.width = pct.toFixed(1) + '%';
+  $('progPct').textContent  = pct.toFixed(1) + '%';
+  $('progLabel').textContent = d.running
+    ? `Обрабатывается: ${d.done} / ${d.total}`
+    : (d.finished ? 'Завершено' : 'Ожидание запуска');
+
+  if (d.start_time && d.done > 0) {
+    const elapsed = (Date.now() / 1000 - d.start_time) / 60;
+    const rpm = Math.round(d.done / elapsed);
+    const rph = Math.round(rpm * 60);
+    const remaining = rpm > 0 ? (d.total - d.done) / rpm * 60 : 0;
+    $('rpm').textContent = rpm;
+    $('rph').textContent = rph.toLocaleString('ru-RU');
+    $('eta').textContent = fmtEta(remaining);
+  }
+}
+
+function fmtEta(sec) {
+  if (!isFinite(sec) || sec <= 0) return '—';
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60);
+  return h ? `${h}ч ${m}м` : `${m}м`;
+}
+
+function downloadResult() {
+  window.location.href = '/api/parse/download';
+}
+
+// ── Dumps ─────────────────────────────────────────────────────────────
+async function loadDumpsStatus() {
+  try {
+    const res = await fetch('/api/dumps/status');
+    const d = await res.json();
+    lastDatasets = d.datasets || {};
+    renderDumps(d.datasets);
+
+    const newLogs = d.log.slice(lastDumpLogCount);
+    newLogs.forEach(addLog);
+    lastDumpLogCount = d.log.length;
+
+    if (!d.running && dumpPollTimer) {
+      clearInterval(dumpPollTimer);
+      dumpPollTimer = null;
+      $('dumpBtn').disabled = false;
+    }
+  } catch(e) {}
+}
+
+function renderDumps(datasets) {
+  const STATUS_LABEL = {
+    done: 'В БАЗЕ', empty: 'НЕТ ДАННЫХ', loading: 'СКАЧИВАНИЕ',
+    queued: 'В ОЧЕРЕДИ', error: 'ОШИБКА', parsing: 'ПАРСИНГ XML...',
+    resolving: 'ПОЛУЧАЕМ ССЫЛКУ...'
+  };
+  const g = $('dumpsGrid');
+  g.innerHTML = '';
+  const keys = Object.keys(datasets);
+  if (!selectedDumpKeys.size) {
+    keys.forEach(k => selectedDumpKeys.add(k));
+  }
+
+  for (const [key, ds] of Object.entries(datasets)) {
+    const el = document.createElement('div');
+    el.className = 'dump-item';
+    const checked = selectedDumpKeys.has(key) ? 'checked' : '';
+
+    let progressHtml = '';
+    if (ds.status === 'loading' && ds.total_mb > 0) {
+      const pct = ds.download_pct || 0;
+      progressHtml = `
+        <div class="dump-prog-bg">
+          <div class="dump-prog-fill" style="width:${pct}%"></div>
+        </div>
+        <div class="dump-prog-label">${pct}% · ${ds.downloaded_mb} / ${ds.total_mb} MB</div>`;
+    } else if (ds.status === 'loading') {
+      const pct = ds.download_pct || 0;
+      progressHtml = `
+        <div class="dump-prog-bg">
+          <div class="dump-prog-fill" style="width:${pct}%"></div>
+        </div>
+        <div class="dump-prog-label">${pct}%${ds.downloaded_mb ? ' · ' + ds.downloaded_mb + ' MB' : ''}</div>`;
+    } else if (ds.status === 'parsing') {
+      const ppct = ds.parse_pct || 0;
+      const prows = ds.parse_rows ? ds.parse_rows.toLocaleString('ru-RU') + ' зап.' : '';
+      progressHtml = `
+        <div class="dump-prog-bg">
+          <div class="dump-prog-fill" style="width:${ppct}%;background:var(--blue2)"></div>
+        </div>
+        <div class="dump-prog-label" style="color:var(--blue2)">${ppct}%${prows ? ' · ' + prows : ''}</div>`;
+    }
+
+    const rows = ds.rows ? ds.rows.toLocaleString('ru-RU') + ' зап.' : '';
+    let freshHtml = '';
+    if (pendingDumpConfirm && Array.isArray(pendingDumpConfirm.upToDate)) {
+      const hit = pendingDumpConfirm.upToDate.find(x => x.key === key);
+      if (hit) {
+        freshHtml = `<div class="dump-fresh">Дамп актуален (${escHtml(hit.date)}). Обновить всё равно?</div>`;
+      }
+    }
+    el.innerHTML = `
+      <div class="dump-head">
+        <label class="dump-check">
+          <input type="checkbox" data-key="${key}" ${checked} onchange="toggleDumpKey(this.dataset.key, this.checked)">
+          <span class="dump-name">${escHtml(ds.label)}</span>
+        </label>
+        <span class="dump-date">${escHtml(ds.date)}</span>
+      </div>
+      <div class="dump-stat">
+        <span class="dot ${ds.status || 'empty'}"></span>
+        <span class="dump-rows">${STATUS_LABEL[ds.status] || ds.status}${rows ? ' · ' + rows : ''}</span>
+      </div>
+      ${progressHtml}
+      ${freshHtml}`;
+    g.appendChild(el);
+  }
+}
+
+async function refreshDumps() {
+  const keys = Array.from(selectedDumpKeys);
+  if (!keys.length) {
+    addLog({ t: now(), msg: 'Выберите хотя бы один дамп для обновления', level: 'warn' });
+    return;
+  }
+  await startDumpUpdate(keys, false);
+}
+
+async function startDumpUpdate(keys, force) {
+  $('dumpBtn').disabled = true;
+  lastDumpLogCount = 0;
+  let res = await fetch('/api/dumps/update', {
+    method: 'POST',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ keys, force: !!force })
+  });
+  let data = await res.json();
+
+  if (data.need_confirm) {
+    pendingDumpConfirm = { keys, upToDate: data.up_to_date || [] };
+    showDumpConfirmBox();
+    $('dumpBtn').disabled = false;
+    renderDumps(lastDatasets || {});
+    return;
+  }
+
+  if (data.error) {
+    addLog({ t: now(), msg: 'Дампы: ' + data.error, level: 'error' });
+    $('dumpBtn').disabled = false;
+    return;
+  }
+  hideDumpConfirmBox();
+  pendingDumpConfirm = null;
+  dumpPollTimer = setInterval(loadDumpsStatus, 1200);
+}
+
+function showDumpConfirmBox() {
+  if (!pendingDumpConfirm) return;
+  const box = $('dumpConfirmBox');
+  const txt = $('dumpConfirmText');
+  const list = (pendingDumpConfirm.upToDate || []).map(x => `• ${x.label} (${x.date})`).join('<br>');
+  txt.innerHTML = `Некоторые выбранные дампы уже актуальны:<br>${list}<br><br>Что делаем?`;
+  box.style.display = '';
+}
+
+function hideDumpConfirmBox() {
+  $('dumpConfirmBox').style.display = 'none';
+  $('dumpConfirmText').innerHTML = '';
+}
+
+async function confirmForceDumps() {
+  if (!pendingDumpConfirm) return;
+  const keys = pendingDumpConfirm.keys || [];
+  hideDumpConfirmBox();
+  await startDumpUpdate(keys, true);
+}
+
+async function updateOnlyOutdated() {
+  if (!pendingDumpConfirm) return;
+  const all = pendingDumpConfirm.keys || [];
+  const uptodateSet = new Set((pendingDumpConfirm.upToDate || []).map(x => x.key));
+  const keys = all.filter(k => !uptodateSet.has(k));
+  hideDumpConfirmBox();
+  pendingDumpConfirm = null;
+  renderDumps(lastDatasets || {});
+  if (!keys.length) {
+    addLog({ t: now(), msg: 'Все выбранные дампы уже актуальны', level: 'ok' });
+    return;
+  }
+  await startDumpUpdate(keys, false);
+}
+
+function cancelDumpConfirm() {
+  hideDumpConfirmBox();
+  pendingDumpConfirm = null;
+  renderDumps(lastDatasets || {});
+}
+
+function toggleDumpKey(key, checked) {
+  if (checked) selectedDumpKeys.add(key);
+  else selectedDumpKeys.delete(key);
+}
+
+function selectAllDumps() {
+  const rows = document.querySelectorAll('#dumpsGrid .dump-check input[type="checkbox"]');
+  rows.forEach(cb => {
+    cb.checked = true;
+    selectedDumpKeys.add(cb.dataset.key);
+  });
+}
+
+function clearDumpSelection() {
+  const rows = document.querySelectorAll('#dumpsGrid .dump-check input[type="checkbox"]');
+  rows.forEach(cb => { cb.checked = false; });
+  selectedDumpKeys.clear();
+}
+
+function now() { return new Date().toLocaleTimeString('ru-RU', {hour12:false}); }
+
+// ── Init ──────────────────────────────────────────────────────────────
+applyTheme(localStorage.getItem('ui_theme') || 'dark');
+loadDumpsStatus();
+setInterval(() => { if (!dumpPollTimer) loadDumpsStatus(); }, 5000);
+</script>
+</body>
+</html>

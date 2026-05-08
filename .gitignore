@@ -1,0 +1,27 @@
+# База данных ФНС (тяжёлая, не коммитить)
+fns_data.db
+
+# Результаты парсинга
+results_fns.xlsx
+*.xlsx
+*.csv
+
+# Загруженные файлы
+uploads/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+env/
+
+# Настройки
+.env
+
+# OS
+.DS_Store
+Thumbs.db
+
+fns_dumps/*.zip
